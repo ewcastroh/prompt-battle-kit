@@ -310,7 +310,23 @@ Status values: **Accepted** (in force), **Superseded** (replaced by a later entr
    - **Phones reach the API directly, with no proxy,** so the per-IP join limit still sees each phone's own IP.
    - **The Docker UI entrypoint accepts `http` for private-network hosts** (10/8, 172.16/12, 192.168/16, `*.local`). The production deploy script stays https-only.
 
+## D-030 · Performance testing: local, on demand, Gatling — Accepted (2026-11-24)
+1. **Owner decisions (2026-11-24).**
+   - **Tool: Gatling** (Java DSL), in a separate Maven project `prompt-battle-api/perf/` so `./mvnw verify` and CI never run it. Versions to pin: `gatling-charts-highcharts` 3.16.1, `gatling-maven-plugin` 4.22.3 (Maven Central, 2026-11-24); the pairing on JDK 25 is verified in step P1.
+   - **Providers, two layers:** simulated (WireMock behind the real adapters, free and repeatable) and a real, capped run.
+   - **Real budget: unchanged, at most 40 images per run.**
+   - **Deliverable:** `docs/PERFORMANCE.md` first; implementation in separate branches of `prompt-battle-api` after the owner approves the open points.
+2. **Threading finding (no change decided).** Virtual threads are already on for Tomcat and every worker executor; the engine, dispatcher, timer and snapshot threads are deliberately platform threads. Capacity is bounded by the provider slots and the single engine thread, not by a thread pool. The test measures this (H1–H5 in the plan) before anyone proposes a change.
+3. **Rules:** local only, never against a deployed URL, never on or within 24 h of event day, real runs opt-in.
+4. **Replaces nothing.** `scripts/loadtest.sh` stays as the gate check (SPEC §14.3).
+5. **Exception: one event-shape run on production (owner decision 2026-11-27).** To check whether the real keys carry the event, `scripts/loadtest.sh --real --real-cap 310` ran once against the Railway production API: 2 cities × 50 players × 3 attempts, both cities closing at once, ≈ 307 BFL images (≈ US$4.60), ≈ 110–120 Gemini calls, a few Anthropic calls.
+   - **Conditions:** production empty (both cities `LOBBY`, 0 players); before the 2026-11-27 dry run; BFL credit and the BFL, Anthropic and Railway spending limits confirmed by the owner beforehand; the event reset (RUNBOOK §7) right after.
+   - **New flag** `--real-cap N` in `LoadTest.java` (default stays 40; it needs `--real`), branch `perf/real-cap` in `prompt-battle-api`.
+   - **The rules in point 3 and the 40-image cap still apply to every other run.** Results: `docs/reports/PERF-2026-11-27.md`.
+   - **Result: FAIL.** The keys had enough capacity: BFL at 24 in flight with no 429, ≈ 5 images/s; close → scored 9.64 s with live Gemini. The gates failed because BFL's circuit opened twice (8 `PROVIDER_ERROR`s out of 301 calls) and, with BFL as the only provider, no images were generated for 60 s each time: p95 ≈ 70 s, queue up to 90.
+
 ---
 
 ## Open
-- None. New open questions are added here with an `Open` status.
+- **BFL circuit breaker with one provider** (D-030 point 5): choose among F1–F4 in `docs/reports/PERF-2026-11-27.md` (log the failure detail, a rate-based breaker, one retry on `PROVIDER_ERROR`, fal.ai back as fallback), then re-run the production test before 2026-12-01.
+- **D-030 follow-ups O1–O8** in `docs/PERFORMANCE.md` §10: keep or port `LoadTest.java`, approve the `perf/` dependencies, the `perf` actuator profile, Railway size, extra numeric gates, soak length.
