@@ -325,8 +325,93 @@ Status values: **Accepted** (in force), **Superseded** (replaced by a later entr
    - **The rules in point 3 and the 40-image cap still apply to every other run.** Results: `docs/reports/PERF-2026-11-27.md`.
    - **Result: FAIL.** The keys had enough capacity: BFL at 24 in flight with no 429, ≈ 5 images/s; close → scored 9.64 s with live Gemini. The gates failed because BFL's circuit opened twice (8 `PROVIDER_ERROR`s out of 301 calls) and, with BFL as the only provider, no images were generated for 60 s each time: p95 ≈ 70 s, queue up to 90.
 
+## D-031 · Anti-cheat plan — Accepted (2026-12-03)
+**Context.** At the 2026-12-02 event, some players saved or screenshotted the target, asked another AI for a prompt, and typed or pasted it. The plan is `docs/ANTI-CHEAT.md`; owner answers are in its §16.
+1. **Reframe (owner decision).** No web page can detect or block a screenshot, on any platform; only native apps can (out of scope, SPEC §1). So:
+   - "Detect screenshots" becomes **integrity signals**: leaving the game while a round is open, paste and large insertions, and an AI-likeness estimate.
+   - "Block screenshots" becomes a per-city **protected mode** switched by the admin.
+   - Player copy never says "took a screenshot".
+   - DRM video and native wrappers are rejected.
+2. **Protected target.**
+   - **Always on:**
+     - the target is drawn on a canvas, with long-press, save and drag suppressed;
+     - an optional per-city **stage key** (`STAGE_KEY_<CITY>`; empty = today's public stage), so the stage state stops exposing the target to any phone.
+   - **In protected mode:**
+     - no target UUID reaches a player; the image comes from an authenticated, `no-store` endpoint;
+     - a faint watermark with the nickname and a letter-digit-letter tag;
+     - blur when the player leaves.
+3. **AI evaluator.**
+   - An LLM rates features of the text against per-round reference prompts. Java computes `aiPercent` from those ratings plus behaviour signals.
+   - Text alone can't reach HIGH.
+   - **The AI score alone never disqualifies.**
+   - It runs asynchronously per DONE attempt, never in front of generation, and failure never counts as AI.
+   - Model under its own config key (Haiku 5.5 if it passes the S0 targets, otherwise Sonnet 5.5).
+   - Behaviour signals are collected only in protected mode.
+4. **Disqualification.**
+   - **Automatic triggers**, evaluated at close on the final entry:
+     - A: leave, then a mostly pasted entry within 120 s;
+     - B: 3 leaves, with the entry made after the first;
+     - C: the watermark tag in a prompt.
+   - Flags only: AI score, duplicates, 1–2 leaves.
+   - **Scope:**
+     - the round's entry counts 0;
+     - a **confirmed** DQ also keeps the player off the final top 5.
+   - **Admin review:**
+     - the admin confirms or pardons;
+     - only confirmed DQs are named on the projector;
+     - unreviewed automatic DQs stay excluded but unnamed;
+     - after Start, a DQ or pardon changes only steps not yet revealed (as hiding does, D-020 #4).
+   - **Storage:** per player and run, not on `Entry`.
+5. **New reveal segments** (no new phases; each segment is its own `Reveal`, switchable per city, skipped when empty):
+   - mini = worst 3 → suspects → top 3;
+   - final = suspects → top 5 → hidden prompts.
+   - The admin accepts about 2½ minutes more in the agenda.
+   - **Suspects segment title (owner):** "Podio de los sospechosos que usan IA Ayudante". The English, "Podium of suspected AI sidekick users", is proposed and open. It shows nickname, AI band and ≈ %, the reason, and an "estimate, not proof" caption; no images or confetti.
+   - **Worst segment:**
+     - no nickname, prompt shown;
+     - two coaching lines ("went well", "improve and how", ≤ 14 words each) based on BFL's FLUX.2 guidance;
+     - canned fallback; never the hidden prompt;
+     - no tips on phones, so **D-020 #1 is unchanged**.
+6. **Other measures:**
+   - **cross-city gate:** a round's prompts and tips stay off stage state until every city has closed that round; admin override;
+   - honour-code rules with an "Acepto y entro" join button;
+   - duplicate-prompt flags within and across cities;
+   - Screen Wake Lock;
+   - join lock while a scored round is open;
+   - a live integrity feed;
+   - paste recorded, never blocked;
+   - a prize-desk check.
+   - **Rejected:** device ids or fingerprinting, server-side polling gaps, per-city seeds, third-party bot checks.
+7. **Privacy.**
+   - Behavioural data is personal data under Ley 1581 de 2012, so SPEC §1 and §6.1 change.
+   - A new notice and consent text (plan §11).
+   - Only counts and durations are stored, never pasted text or keystrokes.
+   - Deleted at reset and within 7 days after the event, including CSV copies.
+8. **Delivery.**
+   - **Order:** API first with every new flag off (v1.4 behaviour unchanged), then UI, then features on.
+   - **Phases and branches:**
+     - S0 device spike (`spike/integrity-events`);
+     - D contract (`docs/anti-cheat-contract`: API.md v1.5, SPEC v2.2, DESIGN.md, RUNBOOK);
+     - A4 and U4 (`a4/integrity`, `u4/integrity`);
+     - A5 and U5 (`a5/ai-evaluator`, `u5/reveal-segments`);
+     - I3 dry run (`i3/anti-cheat`).
+   - Each branch is created from `origin/main` when its phase starts.
+9. **Amends:**
+   - SPEC §1, §3.3–3.5, §6.1, §6.4, §7.1, §9.2, §10.4–10.6 and §11;
+   - API.md §1–§8;
+   - DESIGN.md (D-026 shrink list);
+   - RUNBOOK §5.
+
+   All of these change in phase D, not here.
+
 ---
 
 ## Open
 - **BFL circuit breaker with one provider** (D-030 point 5): choose among F1–F4 in `docs/reports/PERF-2026-11-27.md` (log the failure detail, a rate-based breaker, one retry on `PROVIDER_ERROR`, fal.ai back as fallback), then re-run the production test before 2026-12-01.
 - **D-030 follow-ups O1–O8** in `docs/PERFORMANCE.md` §10: keep or port `LoadTest.java`, approve the `perf/` dependencies, the `perf` actuator profile, Railway size, extra numeric gates, soak length.
+- **D-031 inputs** (`docs/ANTI-CHEAT.md` §16):
+  - the privacy notice's controller name and contact;
+  - the English title of the suspects podium;
+  - whether the 2026-12-02 prompts still exist and may be used offline for calibration;
+  - the next event date;
+  - optional extras after S0.
